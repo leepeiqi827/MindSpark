@@ -10,6 +10,7 @@ data class ProfileRow(
     val id: String,
     val username: String? = null,
     val role: String? = null,
+    val bio: String? = null,
     @SerialName("birth_year") val birthYear: Int? = null,
     val state: String? = null,
     val goals: List<String> = emptyList(),
@@ -30,6 +31,18 @@ private data class NewFriendRequest(
     val status: String
 )
 
+enum class FriendRelation { NONE, REQUEST_SENT, REQUEST_RECEIVED, FRIENDS }
+
+data class PublicProfile(
+    val id: String,
+    val username: String,
+    val bio: String?,
+    val friendsCount: Int,
+    val communitiesCount: Int,
+    val relation: FriendRelation
+)
+
+
 object ProfileRepository {
 
     // Change these two to match what your teammate's friend code stores in friend_list.status
@@ -38,6 +51,7 @@ object ProfileRepository {
 
     fun currentUserId(): String? = supabase.auth.currentUserOrNull()?.id
 
+    suspend fun signOut(): Result<Unit> = runCatching { supabase.auth.signOut() }
     suspend fun getMyProfile(): ProfileRow? {
         val uid = currentUserId() ?: return null
         return runCatching {
@@ -118,4 +132,39 @@ object ProfileRepository {
 
         return graph.suggest(uid, limit, exclude = alreadyLinked)
     }
+
+    suspend fun loadPublicProfile(userId: String): PublicProfile? {
+        val me = currentUserId() ?: return null
+        val row = runCatching {
+            supabase.from("profiles").select { filter { eq("id", userId) } }
+                .decodeSingleOrNull<ProfileRow>()
+        }.getOrNull() ?: return null
+        val rows = runCatching { supabase.from("friend_list").select().decodeList<FriendListRow>() }
+            .getOrDefault(emptyList())
+
+        val friends = rows.count {
+            it.status.equals(STATUS_ACCEPTED, true) && (it.userId1 == userId || it.userId2 == userId)
+        }
+        val link = rows.firstOrNull {
+            (it.userId1 == me && it.userId2 == userId) || (it.userId1 == userId && it.userId2 == me)
+        }
+        val relation = when {
+            link == null -> FriendRelation.NONE
+            link.status.equals(STATUS_ACCEPTED, true) -> FriendRelation.FRIENDS
+            link.status.equals(STATUS_PENDING, true) && link.userId1 == me -> FriendRelation.REQUEST_SENT
+            link.status.equals(STATUS_PENDING, true) -> FriendRelation.REQUEST_RECEIVED
+            else -> FriendRelation.NONE
+        }
+        return PublicProfile(
+            row.id, row.username ?: "Student", row.bio, friends,
+            CommunityRepository.communitiesCountOf(userId), relation
+        )
+    }
+
+    suspend fun updateBio(bio: String): Result<Unit> = runCatching {
+        val uid = currentUserId() ?: error("Not logged in")
+        supabase.from("profiles").update({ set("bio", bio) }) { filter { eq("id", uid) } }
+        Unit
+    }
+
 }
