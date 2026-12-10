@@ -17,6 +17,7 @@ fun CommunityRoute(
     onAddFriends: () -> Unit,
     onMessage: (friendId: String, friendName: String) -> Unit,
     onJoinRoom: (roomId: String, title: String) -> Unit,
+    onOpenProfile: (userId: String) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     var friendsData by remember { mutableStateOf<FriendsData?>(null) }
@@ -41,6 +42,8 @@ fun CommunityRoute(
             communities = r.map {
                 CommunityChatItem(it.id, it.title, it.subtitle ?: "", joined = it.id in joinedIds)
             },
+            onOpenProfile = { onOpenProfile(it.id) },
+            onUnfriend = { scope.launch { CommunityRepository.removeFriend(it.id) } },
             onBack = onBack,
             onAddFriends = onAddFriends,
             onAccept = { scope.launch { CommunityRepository.acceptRequest(it.id) } },
