@@ -258,7 +258,7 @@ fun AddFriendsRoute(
 
 
 /** Soft gradient for the banner, picked from the person's name so it stays the same. */
-private fun bannerColors(name: String): List<Color> {
+internal fun bannerColors(name: String): List<Color> {
     val options = listOf(
         listOf(Color(0xFF8FB8C4), Color(0xFFD7E8D0)),
         listOf(Color(0xFFF4B183), Color(0xFFFFE699)),
