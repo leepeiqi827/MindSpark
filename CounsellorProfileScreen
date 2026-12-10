@@ -1,0 +1,602 @@
+/*
+* Counsellor profile page (Profile tab)
+* Same look as the student profile, but no friends / communities / bio.
+* Has: change name, email, password, profile picture, banner, and log out.
+*/
+package com.example.mindspark.counsellor
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.util.Patterns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import com.example.mindspark.LocalLogout
+import com.example.mindspark.data.CounsellorProfileRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import kotlin.math.max
+
+// Colors (same palette as the counsellor dashboard)
+private val TealPrimary = Color(0xFF1E9BAA)
+private val TealDark = Color(0xFF0F4C5C)
+private val GrayPlaceholder = Color(0xFFD9D9D9)
+private val IconGray = Color(0xFF555555)
+private val LogoutRed = Color(0xFFD32F2F)
+
+private enum class ProfileDialog { NAME, EMAIL, PASSWORD, LOGOUT }
+
+@Composable
+fun CounsellorProfileScreen() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val onLogout = LocalLogout.current
+    val snackbar = remember { SnackbarHostState() }
+    fun toast(message: String) { scope.launch { snackbar.showSnackbar(message) } }
+
+    var name by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf(CounsellorProfileRepository.currentEmail()) }
+    var avatarUrl by remember { mutableStateOf<String?>(null) }
+    var bannerUrl by remember { mutableStateOf<String?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    var uploadingAvatar by remember { mutableStateOf(false) }
+    var uploadingBanner by remember { mutableStateOf(false) }
+    var dialog by remember { mutableStateOf<ProfileDialog?>(null) }
+
+    LaunchedEffect(Unit) {
+        val row = CounsellorProfileRepository.load()
+        if (row != null) {
+            name = row.username.orEmpty()
+            avatarUrl = row.avatarUrl
+            bannerUrl = row.bannerUrl
+        }
+        email = CounsellorProfileRepository.currentEmail()
+        loading = false
+    }
+
+    // ----- Gallery pickers -----
+    val avatarPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        if (uri != null) scope.launch {
+            uploadingAvatar = true
+            val bytes = withContext(Dispatchers.IO) { readJpegBytes(context, uri, 800) }
+            if (bytes == null) {
+                toast("Could not read that picture")
+            } else {
+                CounsellorProfileRepository.uploadAvatar(bytes).fold(
+                    onSuccess = { avatarUrl = it; toast("Profile picture updated") },
+                    onFailure = { toast(it.message ?: "Upload failed") }
+                )
+            }
+            uploadingAvatar = false
+        }
+    }
+    val bannerPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        if (uri != null) scope.launch {
+            uploadingBanner = true
+            val bytes = withContext(Dispatchers.IO) { readJpegBytes(context, uri, 1600) }
+            if (bytes == null) {
+                toast("Could not read that picture")
+            } else {
+                CounsellorProfileRepository.uploadBanner(bytes).fold(
+                    onSuccess = { bannerUrl = it; toast("Banner updated") },
+                    onFailure = { toast(it.message ?: "Upload failed") }
+                )
+            }
+            uploadingBanner = false
+        }
+    }
+    val pickImage = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Brush.verticalGradient(listOf(Color(0xFFC6EEE8), Color(0xFFE3F6F5))))
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text("Profile", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(12.dp))
+
+            // ----- Banner + avatar -----
+            Box(Modifier.fillMaxWidth().height(215.dp)) {
+                // Banner
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(150.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(GrayPlaceholder)
+                        .clickable(enabled = !uploadingBanner) { bannerPicker.launch(pickImage) }
+                        .border(3.dp, Color.White, RoundedCornerShape(20.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    when {
+                        uploadingBanner -> CircularProgressIndicator(
+                            Modifier.size(28.dp), color = TealPrimary, strokeWidth = 3.dp
+                        )
+                        bannerUrl != null -> AsyncImage(
+                            model = bannerUrl,
+                            contentDescription = "Banner picture",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        else -> Text("Tap to add a banner", fontSize = 12.sp, color = IconGray)
+                    }
+                }
+                EditBadge(Modifier.align(Alignment.TopEnd).padding(top = 10.dp, end = 10.dp))
+
+                // Avatar
+                Box(
+                    modifier = Modifier.size(130.dp).align(Alignment.BottomCenter)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(CircleShape)
+                            .background(GrayPlaceholder)
+                            .border(4.dp, Color.White, CircleShape)
+                            .clickable(enabled = !uploadingAvatar) { avatarPicker.launch(pickImage) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        when {
+                            uploadingAvatar -> CircularProgressIndicator(
+                                Modifier.size(28.dp), color = TealPrimary, strokeWidth = 3.dp
+                            )
+                            avatarUrl != null -> AsyncImage(
+                                model = avatarUrl,
+                                contentDescription = "Profile picture",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            else -> Icon(
+                                Icons.Filled.Person,
+                                contentDescription = "Add profile picture",
+                                tint = IconGray,
+                                modifier = Modifier.size(70.dp)
+                            )
+                        }
+                    }
+                    EditBadge(Modifier.align(Alignment.BottomEnd).padding(bottom = 6.dp, end = 6.dp))
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            // ----- Name, email, role -----
+            Text(
+                text = if (loading) "" else name.ifBlank { "Counsellor" },
+                fontSize = 28.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(email, fontSize = 14.sp, color = Color.Gray)
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "Counsellor",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                modifier = Modifier
+                    .background(TealPrimary, RoundedCornerShape(50))
+                    .padding(horizontal = 14.dp, vertical = 4.dp)
+            )
+
+            Spacer(Modifier.height(20.dp))
+
+            // ----- Account settings -----
+            SectionTitle("Account")
+            SettingsCard {
+                SettingsRow(Icons.Filled.Person, "Change name", name.ifBlank { "Not set" }) {
+                    dialog = ProfileDialog.NAME
+                }
+                RowDivider()
+                SettingsRow(Icons.Filled.Email, "Change email", email.ifBlank { "Not set" }) {
+                    dialog = ProfileDialog.EMAIL
+                }
+                RowDivider()
+                SettingsRow(Icons.Filled.Lock, "Change password", "••••••••") {
+                    dialog = ProfileDialog.PASSWORD
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+
+            // ----- Picture settings -----
+            SectionTitle("Pictures")
+            SettingsCard {
+                SettingsRow(Icons.Filled.PhotoCamera, "Change profile picture", null) {
+                    avatarPicker.launch(pickImage)
+                }
+                RowDivider()
+                SettingsRow(Icons.Filled.Image, "Change banner picture", null) {
+                    bannerPicker.launch(pickImage)
+                }
+            }
+
+            // ----- Log out -----
+            if (onLogout != null) {
+                Spacer(Modifier.height(24.dp))
+                OutlinedButton(
+                    onClick = { dialog = ProfileDialog.LOGOUT },
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, LogoutRed),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = LogoutRed),
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                ) { Text("Log out", fontSize = 16.sp, fontWeight = FontWeight.Bold) }
+            }
+
+            Spacer(Modifier.height(24.dp))
+        }
+
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(16.dp))
+    }
+
+    // ----- Dialogs -----
+    when (dialog) {
+        ProfileDialog.NAME -> InputDialog(
+            title = "Change name",
+            label = "Name",
+            initial = name,
+            maxLength = 30,
+            validate = { if (it.isBlank()) "Name can't be empty" else null },
+            onSubmit = { CounsellorProfileRepository.updateName(it.trim()) },
+            onDismiss = { dialog = null },
+            onSuccess = { name = it.trim(); dialog = null; toast("Name updated") }
+        )
+
+        ProfileDialog.EMAIL -> InputDialog(
+            title = "Change email",
+            label = "New email",
+            initial = "",
+            keyboardType = KeyboardType.Email,
+            maxLength = 80,
+            validate = {
+                when {
+                    !Patterns.EMAIL_ADDRESS.matcher(it.trim()).matches() -> "Enter a valid email"
+                    it.trim().equals(email, ignoreCase = true) -> "That is already your email"
+                    else -> null
+                }
+            },
+            onSubmit = { CounsellorProfileRepository.updateEmail(it.trim()) },
+            onDismiss = { dialog = null },
+            onSuccess = {
+                dialog = null
+                toast("Confirmation link sent to ${it.trim()}. Your email changes once you confirm it.")
+            }
+        )
+
+        ProfileDialog.PASSWORD -> PasswordDialog(
+            onDismiss = { dialog = null },
+            onSuccess = { dialog = null; toast("Password updated") }
+        )
+
+        ProfileDialog.LOGOUT -> if (onLogout != null) {
+            AlertDialog(
+                onDismissRequest = { dialog = null },
+                title = { Text("Log out?") },
+                text = { Text("You'll go back to the start screen and need to log in again.") },
+                confirmButton = {
+                    TextButton(onClick = { dialog = null; onLogout() }) {
+                        Text("Log out", color = LogoutRed)
+                    }
+                },
+                dismissButton = { TextButton(onClick = { dialog = null }) { Text("Cancel") } }
+            )
+        }
+
+        null -> {}
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/*  Small reusable pieces                                               */
+/* ------------------------------------------------------------------ */
+
+/** Little round pencil that shows a picture can be changed (the whole picture is tappable). */
+@Composable
+private fun EditBadge(modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .size(30.dp)
+            .background(Color.White, CircleShape)
+            .border(1.dp, Color(0xFFBDBDBD), CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(Icons.Filled.Edit, contentDescription = null, tint = IconGray, modifier = Modifier.size(16.dp))
+    }
+}
+
+@Composable
+private fun SectionTitle(text: String) {
+    Text(
+        text = text,
+        fontSize = 14.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = Color.Gray,
+        modifier = Modifier.fillMaxWidth().padding(start = 4.dp, bottom = 6.dp)
+    )
+}
+
+@Composable
+private fun SettingsCard(content: @Composable () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        elevation = CardDefaults.cardElevation(defaultElevation = 6.dp)
+    ) { Column { content() } }
+}
+
+@Composable
+private fun SettingsRow(icon: ImageVector, title: String, subtitle: String?, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier.size(36.dp).background(Color(0xFFE3F6F5), RoundedCornerShape(10.dp)),
+            contentAlignment = Alignment.Center
+        ) { Icon(icon, contentDescription = null, tint = TealDark, modifier = Modifier.size(20.dp)) }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            if (subtitle != null) {
+                Text(
+                    subtitle, fontSize = 12.sp, color = Color.Gray,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = Color.Gray)
+    }
+}
+
+@Composable
+private fun RowDivider() {
+    Box(Modifier.fillMaxWidth().padding(start = 64.dp).height(1.dp).background(Color(0xFFEEEEEE)))
+}
+
+/**
+ * One text box dialog (used for name and email).
+ * It shows its own loading state and error message while [onSubmit] runs.
+ */
+@Composable
+private fun InputDialog(
+    title: String,
+    label: String,
+    initial: String,
+    maxLength: Int,
+    validate: (String) -> String?,
+    onSubmit: suspend (String) -> Result<Unit>,
+    onDismiss: () -> Unit,
+    onSuccess: (String) -> Unit,
+    keyboardType: KeyboardType = KeyboardType.Text
+) {
+    val scope = rememberCoroutineScope()
+    var text by remember { mutableStateOf(initial) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text(title) },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { if (it.length <= maxLength) { text = it; error = null } },
+                label = { Text(label) },
+                singleLine = true,
+                isError = error != null,
+                supportingText = { error?.let { Text(it) } },
+                keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+                modifier = Modifier.fillMaxWidth()
+            )
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !busy,
+                onClick = {
+                    val problem = validate(text)
+                    if (problem != null) {
+                        error = problem
+                    } else {
+                        scope.launch {
+                            busy = true
+                            onSubmit(text).fold(
+                                onSuccess = { onSuccess(text) },
+                                onFailure = { error = it.message; busy = false }
+                            )
+                        }
+                    }
+                }
+            ) {
+                if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                else Text("Save")
+            }
+        },
+        dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+/** Current password + new password + confirm. */
+@Composable
+private fun PasswordDialog(onDismiss: () -> Unit, onSuccess: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var current by remember { mutableStateOf("") }
+    var newPass by remember { mutableStateOf("") }
+    var confirm by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+
+    @Composable
+    fun field(label: String, value: String, onChange: (String) -> Unit) {
+        OutlinedTextField(
+            value = value,
+            onValueChange = { onChange(it); error = null },
+            label = { Text(label) },
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text("Change password") },
+        text = {
+            Column {
+                field("Current password", current) { current = it }
+                Spacer(Modifier.height(8.dp))
+                field("New password", newPass) { newPass = it }
+                Spacer(Modifier.height(8.dp))
+                field("Confirm new password", confirm) { confirm = it }
+                error?.let {
+                    Spacer(Modifier.height(8.dp))
+                    Text(it, color = Color(0xFFD32F2F), fontSize = 13.sp)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !busy,
+                onClick = {
+                    val problem = when {
+                        current.isEmpty() -> "Enter your current password"
+                        newPass.length < 6 -> "New password must be at least 6 characters"
+                        newPass == current -> "New password must be different from the current one"
+                        newPass != confirm -> "New passwords don't match"
+                        else -> null
+                    }
+                    if (problem != null) {
+                        error = problem
+                    } else {
+                        scope.launch {
+                            busy = true
+                            CounsellorProfileRepository.changePassword(current, newPass).fold(
+                                onSuccess = { onSuccess() },
+                                onFailure = { error = it.message; busy = false }
+                            )
+                        }
+                    }
+                }
+            ) {
+                if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                else Text("Save")
+            }
+        },
+        dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+/**
+ * Reads the picked picture, shrinks it so its longest side is at most [maxSide] pixels,
+ * and returns it as JPEG bytes ready to upload. Returns null if it can't be read.
+ */
+private fun readJpegBytes(context: Context, uri: Uri, maxSide: Int): ByteArray? = try {
+    val resolver = context.contentResolver
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+
+    var sample = 1
+    while (max(bounds.outWidth, bounds.outHeight) / sample > maxSide) sample *= 2
+
+    val options = BitmapFactory.Options().apply { inSampleSize = sample }
+    val bitmap = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+    if (bitmap == null) {
+        null
+    } else {
+        val out = ByteArrayOutputStream()
+        bitmap.compress(Bitmap.CompressFormat.JPEG, 85, out)
+        out.toByteArray()
+    }
+} catch (e: Exception) {
+    null
+}
+
+@Preview(showBackground = true, widthDp = 360, heightDp = 740)
+@Composable
+private fun CounsellorProfileScreenPreview() {
+    CounsellorProfileScreen()
+}
