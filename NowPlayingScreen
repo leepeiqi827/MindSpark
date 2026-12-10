@@ -1,0 +1,238 @@
+package com.example.mindspark.video
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import com.example.mindspark.data.Video
+import com.example.mindspark.data.VideoRepository
+import kotlinx.coroutines.launch
+import android.webkit.WebChromeClient
+import android.webkit.WebView
+import android.webkit.WebResourceRequest
+import android.webkit.WebViewClient
+import android.util.Log
+import android.webkit.ConsoleMessage
+import android.webkit.WebResourceError
+import android.webkit.WebResourceResponse
+
+/** "Now Playing" page: the player, title with a heart, and a "What's Next?" grid. */
+@Composable
+fun NowPlayingScreen(videoId: String, onBack: () -> Unit, onPlay: (Video) -> Unit) {
+    val scope = rememberCoroutineScope()
+    var videos by remember { mutableStateOf<List<Video>?>(null) }
+    var saved by remember { mutableStateOf<Set<String>>(emptySet()) }
+
+    LaunchedEffect(videoId) {
+        videos = runCatching { VideoRepository.loadVideos() }.getOrDefault(emptyList())
+        saved = VideoRepository.savedIds()
+    }
+
+    fun toggleFavourite(v: Video) {
+        val nowFavourite = v.id !in saved
+        saved = if (nowFavourite) saved + v.id else saved - v.id
+        scope.launch {
+            if (VideoRepository.setFavourite(v.id, nowFavourite).isFailure) {
+                saved = if (nowFavourite) saved - v.id else saved + v.id
+            }
+        }
+    }
+
+    Column(Modifier.fillMaxSize().background(VideoPageBrush)) {
+        Box(
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 12.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            IconButton(onClick = onBack, modifier = Modifier.align(Alignment.CenterStart)) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+            }
+            Text("Now Playing", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        }
+
+        val list = videos
+        val current = list?.firstOrNull { it.id == videoId }
+        when {
+            list == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
+            current == null -> Text(
+                "This video is no longer available.",
+                color = Color.Gray,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(32.dp)
+            )
+            else -> {
+                // the videos that come after this one (wrapping around), 4 at most
+                val index = list.indexOf(current)
+                val next = (list.drop(index + 1) + list.take(index)).take(4)
+
+                Column(
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)
+                ) {
+                    // ----- Player card -----
+                    Card(
+                        shape = RoundedCornerShape(20.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        elevation = CardDefaults.cardElevation(6.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(Modifier.padding(12.dp)) {
+                            PlayerBox(current)
+                            Spacer(Modifier.height(12.dp))
+                            Row(verticalAlignment = Alignment.Top) {
+                                Text(
+                                    text = current.title,
+                                    fontSize = 24.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = VideoDeepTeal,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                IconButton(onClick = { toggleFavourite(current) }) {
+                                    Icon(
+                                        imageVector = if (current.id in saved) Icons.Filled.Favorite
+                                        else Icons.Filled.FavoriteBorder,
+                                        contentDescription = "Favourite",
+                                        tint = if (current.id in saved) Color(0xFFE53935) else VideoDeepTeal,
+                                        modifier = Modifier.size(32.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = if (current.duration.isBlank()) current.uploader
+                                else "${current.uploader} | ${current.duration} Mins",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFF9AA5A8)
+                            )
+                        }
+                    }
+
+                    // ----- What's next -----
+                    if (next.isNotEmpty()) {
+                        Text(
+                            "What's Next?",
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(top = 16.dp, bottom = 8.dp)
+                        )
+                        next.chunked(2).forEach { pair ->
+                            Row(
+                                Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                pair.forEach { v ->
+                                    VideoCard(
+                                        video = v,
+                                        favourite = v.id in saved,
+                                        showHeart = false,
+                                        onToggleFavourite = {},
+                                        onPlay = { onPlay(v) },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                if (pair.size == 1) Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(16.dp))
+                }
+            }
+        }
+    }
+}
+
+/** YouTube player. If the link has no video id, shows a button that opens it in the browser. */
+@Composable
+private fun PlayerBox(video: Video) {
+    val id = video.youtubeId
+    val shape = RoundedCornerShape(16.dp)
+    if (id == null) {
+        val uriHandler = LocalUriHandler.current
+        Column(
+            Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(shape).background(VideoDeepTeal),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Text("This link can't be played inside the app.", color = Color.White, fontSize = 13.sp)
+            Spacer(Modifier.height(8.dp))
+            Button(
+                onClick = { runCatching { uriHandler.openUri(video.url) } },
+                colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = VideoDeepTeal)
+            ) { Text("Open link") }
+        }
+        return
+    }
+
+    val context = LocalContext.current
+    val webView = remember(id) {
+        WebView(context).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.mediaPlaybackRequiresUserGesture = false
+            webChromeClient = object : WebChromeClient() {
+                override fun onConsoleMessage(m: ConsoleMessage): Boolean {
+                    Log.d("YT", "console: ${m.message()}")
+                    return true
+                }
+            }
+            webViewClient = object : WebViewClient() {
+                // stay inside the player; block links to the normal YouTube watch page
+                override fun shouldOverrideUrlLoading(
+                    view: WebView,
+                    request: WebResourceRequest
+                ): Boolean {
+                    val url = request.url
+                    val allowed = url.host.orEmpty().endsWith("youtube.com") &&
+                            !url.path.orEmpty().startsWith("/watch")
+                    return request.isForMainFrame && !allowed
+                }
+
+                override fun onReceivedError(
+                    view: WebView,
+                    request: WebResourceRequest,
+                    error: WebResourceError
+                ) {
+                    Log.d("YT", "error ${error.errorCode} ${error.description} for ${request.url}")
+                }
+
+                override fun onReceivedHttpError(
+                    view: WebView,
+                    request: WebResourceRequest,
+                    response: WebResourceResponse
+                ) {
+                    Log.d("YT", "http ${response.statusCode} for ${request.url}")
+                }
+            }
+            // the Referer tells YouTube which app is embedding the player
+            loadUrl(
+                "https://www.youtube.com/embed/$id?playsinline=1&rel=0&controls=1",
+                mapOf("Referer" to "https://${context.packageName}/")
+            )
+        }
+    }
+    DisposableEffect(webView) { onDispose { webView.destroy() } }
+
+    AndroidView(
+        factory = { webView },
+        modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+    )
+}
+
