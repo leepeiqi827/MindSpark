@@ -23,6 +23,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.example.mindspark.data.ProfileRepository
+import com.example.mindspark.screen.MainScreen
 
 /**
  * Top-level navigation of the whole app.
@@ -71,6 +72,7 @@ fun AppRoot() {
 
             LoginScreen(
                 selectedRole = selectedRole,
+                onBack = { navController.popBackStack() },
                 onLoginSuccess = { role ->
                     // Go to the student or counsellor side and clear everything before it
                     val destination = if (role == "Counsellor") "counsellor" else "student"
