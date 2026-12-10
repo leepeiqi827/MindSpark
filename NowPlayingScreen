@@ -1,5 +1,10 @@
 package com.example.mindspark.video
 
+import androidx.compose.runtime.key
+import androidx.lifecycle.LifecycleOwner
+import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.YouTubePlayer
+import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.listeners.AbstractYouTubePlayerListener
+import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.views.YouTubePlayerView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -14,6 +19,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
@@ -25,14 +31,6 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.example.mindspark.data.Video
 import com.example.mindspark.data.VideoRepository
 import kotlinx.coroutines.launch
-import android.webkit.WebChromeClient
-import android.webkit.WebView
-import android.webkit.WebResourceRequest
-import android.webkit.WebViewClient
-import android.util.Log
-import android.webkit.ConsoleMessage
-import android.webkit.WebResourceError
-import android.webkit.WebResourceResponse
 
 /** "Now Playing" page: the player, title with a heart, and a "What's Next?" grid. */
 @Composable
@@ -84,15 +82,15 @@ fun NowPlayingScreen(videoId: String, onBack: () -> Unit, onPlay: (Video) -> Uni
                 val index = list.indexOf(current)
                 val next = (list.drop(index + 1) + list.take(index)).take(4)
 
-                Column(
-                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)
-                ) {
-                    // ----- Player card -----
-                    Card(
-                        shape = RoundedCornerShape(20.dp),
-                        colors = CardDefaults.cardColors(containerColor = Color.White),
-                        elevation = CardDefaults.cardElevation(6.dp),
-                        modifier = Modifier.fillMaxWidth()
+                Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+
+                    // ----- Player card (fixed, NOT inside the scroll, NOT clipped) -----
+                    val cardShape = RoundedCornerShape(20.dp)
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .shadow(6.dp, cardShape, clip = false)
+                            .background(Color.White, cardShape)
                     ) {
                         Column(Modifier.padding(12.dp)) {
                             PlayerBox(current)
@@ -125,34 +123,41 @@ fun NowPlayingScreen(videoId: String, onBack: () -> Unit, onPlay: (Video) -> Uni
                         }
                     }
 
-                    // ----- What's next -----
-                    if (next.isNotEmpty()) {
-                        Text(
-                            "What's Next?",
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(top = 16.dp, bottom = 8.dp)
-                        )
-                        next.chunked(2).forEach { pair ->
-                            Row(
-                                Modifier.fillMaxWidth().padding(bottom = 12.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                pair.forEach { v ->
-                                    VideoCard(
-                                        video = v,
-                                        favourite = v.id in saved,
-                                        showHeart = false,
-                                        onToggleFavourite = {},
-                                        onPlay = { onPlay(v) },
-                                        modifier = Modifier.weight(1f)
-                                    )
+                    // ----- What's next (this part scrolls) -----
+                    Column(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        if (next.isNotEmpty()) {
+                            Text(
+                                "What's Next?",
+                                fontSize = 22.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(top = 16.dp, bottom = 8.dp)
+                            )
+                            next.chunked(2).forEach { pair ->
+                                Row(
+                                    Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    pair.forEach { v ->
+                                        VideoCard(
+                                            video = v,
+                                            favourite = v.id in saved,
+                                            showHeart = false,
+                                            onToggleFavourite = {},
+                                            onPlay = { onPlay(v) },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    if (pair.size == 1) Spacer(Modifier.weight(1f))
                                 }
-                                if (pair.size == 1) Spacer(Modifier.weight(1f))
                             }
                         }
+                        Spacer(Modifier.height(16.dp))
                     }
-                    Spacer(Modifier.height(16.dp))
                 }
             }
         }
@@ -182,57 +187,22 @@ private fun PlayerBox(video: Video) {
     }
 
     val context = LocalContext.current
-    val webView = remember(id) {
-        WebView(context).apply {
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            settings.mediaPlaybackRequiresUserGesture = false
-            webChromeClient = object : WebChromeClient() {
-                override fun onConsoleMessage(m: ConsoleMessage): Boolean {
-                    Log.d("YT", "console: ${m.message()}")
-                    return true
-                }
-            }
-            webViewClient = object : WebViewClient() {
-                // stay inside the player; block links to the normal YouTube watch page
-                override fun shouldOverrideUrlLoading(
-                    view: WebView,
-                    request: WebResourceRequest
-                ): Boolean {
-                    val url = request.url
-                    val allowed = url.host.orEmpty().endsWith("youtube.com") &&
-                            !url.path.orEmpty().startsWith("/watch")
-                    return request.isForMainFrame && !allowed
-                }
+    val lifecycleOwner = context as? LifecycleOwner
 
-                override fun onReceivedError(
-                    view: WebView,
-                    request: WebResourceRequest,
-                    error: WebResourceError
-                ) {
-                    Log.d("YT", "error ${error.errorCode} ${error.description} for ${request.url}")
+    key(id) {
+        AndroidView(
+            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+            factory = { ctx ->
+                YouTubePlayerView(ctx).apply {
+                    lifecycleOwner?.lifecycle?.addObserver(this)
+                    addYouTubePlayerListener(object : AbstractYouTubePlayerListener() {
+                        override fun onReady(youTubePlayer: YouTubePlayer) {
+                            youTubePlayer.loadVideo(id, 0f)
+                        }
+                    })
                 }
-
-                override fun onReceivedHttpError(
-                    view: WebView,
-                    request: WebResourceRequest,
-                    response: WebResourceResponse
-                ) {
-                    Log.d("YT", "http ${response.statusCode} for ${request.url}")
-                }
-            }
-            // the Referer tells YouTube which app is embedding the player
-            loadUrl(
-                "https://www.youtube.com/embed/$id?playsinline=1&rel=0&controls=1",
-                mapOf("Referer" to "https://${context.packageName}/")
-            )
-        }
+            },
+            onRelease = { it.release() }
+        )
     }
-    DisposableEffect(webView) { onDispose { webView.destroy() } }
-
-    AndroidView(
-        factory = { webView },
-        modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)
-    )
 }
-
