@@ -1,9 +1,4 @@
 package com.example.mindspark
-import android.R.attr.enabled
-import android.R.attr.iconTint
-import android.R.attr.onClick
-import android.R.attr.subtitle
-import android.R.attr.text
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -15,9 +10,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.AccountCircle
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -26,36 +18,46 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import com.example.mindspark.data.Video
+import com.example.mindspark.data.VideoRepository
+
 
 //Colors used on the home screen (taken from the Figma design)
 private val PrimaryButtonColor = Color(0xFF1E9BAA) //button, avatar circles, link text
 private val CardHighlightColor = Color(0xFFD5F1EE) //light background inside cards
 private val AccentColor = Color(0xFF3F7FD9)  //profile circle, icons, tag text
 /**
-* Home screen shown after login.
-* Displays the welcome message, upcoming appointment, module shortcuts,
-* daily mood check-in, relaxation videos and community chat preview.
-*
-* @param userName name shown in the welcome message
-* @param onNavigate called with a route name when the user taps a card or button
-*/
+ * Home screen shown after login.
+ * Displays the welcome message, upcoming appointment, module shortcuts,
+ * daily mood check-in, relaxation videos and community chat preview.
+ *
+ * @param userName name shown in the welcome message
+ * @param onNavigate called with a route name when the user taps a card or button
+ */
 @Composable
 fun HomeScreen(userName: String = "Alex",onNavigate: (String) -> Unit) {
     //Index of the selected mood (-1 means no mood selected yet)
     var selectedMood by remember { mutableStateOf(-1) }
+    //Two random videos for the Relaxation card (a new pair each time Home opens)
+    var randomVideos by remember { mutableStateOf<List<Video>>(emptyList()) }
+    LaunchedEffect(Unit) {
+        randomVideos = runCatching { VideoRepository.loadVideos().shuffled().take(2) }
+            .getOrDefault(emptyList())
+    }
 
     //Mood icons paired with their descriptions for accessibility
     val moods = listOf(
         R.drawable.mood_happy to "Happy",
         R.drawable.mood_smile to "Good",
-        R.drawable.mood_neutral to "Neutral",
+        R.drawable.mood_neutra to "Neutral",
         R.drawable.mood_angry to "Angry",
         R.drawable.mood_sad to "Sad"
     )
@@ -142,7 +144,7 @@ fun HomeScreen(userName: String = "Alex",onNavigate: (String) -> Unit) {
 
         //Daily mood check-in: the student picks one mood, then taps Check-in
         Text(
-            text = "Hi $ username, how are you feeling today?",
+            text = "Hi $userName, how are you feeling today?",
             fontWeight = FontWeight.SemiBold
         )
         Row(
@@ -173,7 +175,7 @@ fun HomeScreen(userName: String = "Alex",onNavigate: (String) -> Unit) {
             }
         }
 
-        //Relaxation videos preview
+        //Relaxation videos preview (2 random videos from the video table)
         WhiteCard{
             Row(
                 Modifier.fillMaxWidth(),
@@ -192,18 +194,22 @@ fun HomeScreen(userName: String = "Alex",onNavigate: (String) -> Unit) {
                 )
             }
             Spacer(Modifier.height(10.dp))
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ){
-                VideoThumb("Relaxing Music for Stress Relief",Modifier.weight(1f)){
-                    onNavigate("video")
-                }
-                VideoThumb("Let's talk about stress",Modifier.weight(1f)){
-                    onNavigate("video")
+            if (randomVideos.isEmpty()) {
+                Text("No videos yet.", color = Color.Gray, fontSize = 13.sp)
+            } else {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ){
+                    randomVideos.forEach { video ->
+                        //"Watch Video" opens the Now Playing page of that video
+                        VideoThumb(video, Modifier.weight(1f)) {
+                            onNavigate("video_play/${video.id}")
+                        }
+                    }
+                    if (randomVideos.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
-
         }
         //Community chat preview
         WhiteCard{
@@ -398,9 +404,10 @@ fun AppointmentCard(onSchedule: () -> Unit) {
         }
     }
 }
-//Video thumbnail with a "Watch Video" link below it
+
+//Video thumbnail (from the YouTube link) with a "Watch Video" link below it
 @Composable
-private fun VideoThumb(title: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun VideoThumb(video: Video, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Column(modifier.clickable{ onClick()}){
         Box(
             Modifier.fillMaxWidth()
@@ -409,14 +416,24 @@ private fun VideoThumb(title: String, modifier: Modifier = Modifier, onClick: ()
                 .background(Color(0xFF8FB8C4)),
             contentAlignment = Alignment.Center
         ){
-            Text(
-                text = title,
-                color = Color.White,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(8.dp)
-            )
+            if (video.thumbnailUrl != null) {
+                AsyncImage(
+                    model = video.thumbnailUrl,
+                    contentDescription = video.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                //No thumbnail available: show the title on a colored box instead
+                Text(
+                    text = video.title,
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(8.dp)
+                )
+            }
         }
         Spacer(Modifier.height(4.dp))
         Text(
