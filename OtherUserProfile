@@ -1,0 +1,315 @@
+package com.example.mindspark
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.mindspark.data.CommunityRepository
+import com.example.mindspark.data.FriendRelation
+import com.example.mindspark.data.ProfileRepository
+import com.example.mindspark.data.PublicProfile
+import kotlinx.coroutines.launch
+
+/* ------------------------------------------------------------------ */
+/*  Route: loads the person from Supabase, then shows the screen        */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Opens from the "Profile" button on the Add Friends cards.
+ *
+ * @param userId the id of the person whose profile should be shown
+ * @param onBack back arrow
+ * @param onMessage called with (id, name) when "Message" is tapped (only enabled for friends)
+ */
+@Composable
+fun OtherUserProfileRoute(
+    userId: String,
+    onBack: () -> Unit,
+    onMessage: (id: String, name: String) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var profile by remember(userId) { mutableStateOf<PublicProfile?>(null) }
+    var failed by remember(userId) { mutableStateOf(false) }
+
+    LaunchedEffect(userId) {
+        val result = ProfileRepository.loadPublicProfile(userId)
+        if (result == null) failed = true else profile = result
+    }
+
+    val p = profile
+    when {
+        p != null -> OtherUserProfileScreen(
+            profile = p,
+            onBack = onBack,
+            onAddFriend = {
+                scope.launch {
+                    ProfileRepository.sendFriendRequest(p.id).onSuccess {
+                        profile = p.copy(relation = FriendRelation.REQUEST_SENT)
+                    }
+                }
+            },
+            onAccept = {
+                scope.launch {
+                    CommunityRepository.acceptRequest(p.id).onSuccess {
+                        profile = p.copy(
+                            relation = FriendRelation.FRIENDS,
+                            friendsCount = p.friendsCount + 1
+                        )
+                    }
+                }
+            },
+            onMessage = { onMessage(p.id, p.username) }
+        )
+
+        failed -> Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Brush.linearGradient(listOf(Color(0xFFC9F1F7), Color(0xFFE2F8EE)))),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("Couldn't load this profile.", color = Color.Gray)
+                Spacer(Modifier.height(12.dp))
+                OutlinedButton(onClick = onBack) { Text("Go back", color = FriendsButtonTeal) }
+            }
+        }
+
+        else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator()
+        }
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/*  Screen (Figma: another person's profile)                            */
+/* ------------------------------------------------------------------ */
+
+@Composable
+fun OtherUserProfileScreen(
+    profile: PublicProfile,
+    onBack: () -> Unit = {},
+    onAddFriend: () -> Unit = {},
+    onAccept: () -> Unit = {},
+    onMessage: () -> Unit = {},
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Brush.linearGradient(listOf(Color(0xFFC9F1F7), Color(0xFFE2F8EE))))
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        // ----- Top bar: back arrow + centered title -----
+        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            IconButton(onClick = onBack, modifier = Modifier.align(Alignment.CenterStart)) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+            }
+            Text("Profile", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        // ----- Cover + avatar (same colours as the card on the Add Friends screen) -----
+        Box(modifier = Modifier.fillMaxWidth().height(235.dp)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(165.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(Brush.linearGradient(bannerColors(profile.username)))
+                    .border(3.dp, Color.White, RoundedCornerShape(20.dp))
+            )
+            FriendAvatar(
+                name = profile.username,
+                size = 150.dp,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .border(4.dp, Color.White, CircleShape)
+            )
+        }
+
+        Spacer(Modifier.height(8.dp))
+
+        // ----- Name -----
+        Text(
+            text = profile.username,
+            fontSize = 30.sp,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 8.dp)
+        )
+
+        Spacer(Modifier.height(12.dp))
+
+        // ----- Friends / Communities -----
+        OtherProfileCard {
+            Row(
+                modifier = Modifier.fillMaxWidth().height(64.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OtherProfileStat("Friends", profile.friendsCount, Modifier.weight(1f))
+                Box(
+                    Modifier
+                        .width(1.dp)
+                        .fillMaxHeight(0.8f)
+                        .background(Color(0xFFBDBDBD))
+                )
+                OtherProfileStat("Communities", profile.communitiesCount, Modifier.weight(1f))
+            }
+        }
+
+        Spacer(Modifier.height(16.dp))
+
+        // ----- Bio -----
+        OtherProfileCard {
+            Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+                Text(
+                    text = "Bio",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.Gray
+                )
+                Spacer(Modifier.height(8.dp))
+                if (profile.bio.isNullOrBlank()) {
+                    Text("No bio yet.", fontSize = 14.sp, color = Color.Gray)
+                } else {
+                    Text(text = profile.bio, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+
+        Spacer(Modifier.height(20.dp))
+
+        // ----- Add Friend / Message -----
+        val (addLabel, addEnabled, addAction) = when (profile.relation) {
+            FriendRelation.NONE -> Triple("Add Friend", true, onAddFriend)
+            FriendRelation.REQUEST_SENT -> Triple("Requested", false, {})
+            FriendRelation.REQUEST_RECEIVED -> Triple("Accept Request", true, onAccept)
+            FriendRelation.FRIENDS -> Triple("Friends", false, {})
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Button(
+                onClick = addAction,
+                enabled = addEnabled,
+                shape = RoundedCornerShape(6.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = FriendsButtonTeal,
+                    disabledContainerColor = Color(0xFFB0B0B0),
+                    disabledContentColor = Color.White
+                ),
+                modifier = Modifier.weight(1f).height(48.dp)
+            ) {
+                Text(addLabel, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            }
+            // Messaging is only for friends (change `enabled` if you want it open to everyone)
+            OutlinedButton(
+                onClick = onMessage,
+                enabled = profile.relation == FriendRelation.FRIENDS,
+                shape = RoundedCornerShape(6.dp),
+                modifier = Modifier.weight(1f).height(48.dp)
+            ) {
+                Text(
+                    "Message",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (profile.relation == FriendRelation.FRIENDS) FriendsButtonTeal else Color.Gray,
+                    maxLines = 1
+                )
+            }
+        }
+
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/*  Small pieces (private copies so ProfileScreen.kt stays untouched)   */
+/* ------------------------------------------------------------------ */
+
+@Composable
+private fun OtherProfileCard(content: @Composable () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        elevation = CardDefaults.cardElevation(defaultElevation = 6.dp)
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun OtherProfileStat(label: String, value: Int, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Text(label, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        Text(value.toString(), fontSize = 16.sp, fontWeight = FontWeight.Bold, color = FriendsButtonTeal)
+    }
+}
+
+@Preview(showBackground = true, widthDp = 360, heightDp = 740)
+@Composable
+private fun OtherUserProfilePreview() {
+    OtherUserProfileScreen(
+        profile = PublicProfile(
+            id = "u1",
+            username = "Alex Chong",
+            bio = "Living a life, but it is all scripted\nPlaying the part like a pro",
+            friendsCount = 12,
+            communitiesCount = 3,
+            relation = FriendRelation.NONE
+        )
+    )
+}
