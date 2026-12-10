@@ -36,7 +36,6 @@ object SupabaseProvider {
             supabaseKey = BuildConfig.SUPABASE_KEY
         ) {
             install(Postgrest)
-            // If you use Supabase login, also: install(Auth)
         }
     }
 }
@@ -44,7 +43,6 @@ object SupabaseProvider {
 // =====================================================================
 // 2) Row shapes that match the MoodLog columns
 // =====================================================================
-// Must match the order of the moods list in MoodTracker.kt (index 0 = Happy ...)
 private val MOOD_TYPES = listOf("Happy", "Good", "Neutral", "Angry", "Sad")
 
 // date_logged can be a timestamp ("2026-12-04T00:00:00+00:00") or a plain date ("2026-12-04")
@@ -72,7 +70,6 @@ private data class MoodRow(
     )
 }
 
-// For inserts, we do NOT send mood_id (database creates it) or user_id (defaults to auth.uid())
 @Serializable
 private data class MoodInsert(
     @SerialName("mood_type") val moodType: String,
@@ -95,8 +92,7 @@ class MoodRepository(
         return result.decodeList<MoodRow>().map { it.toEntry() }
     }
 
-    // Only inserts. The ViewModel reloads the list afterwards.
-    suspend fun insert(moodIndex: Int, note: String, flagged: Boolean) {
+      suspend fun insert(moodIndex: Int, note: String, flagged: Boolean) {
         client.from(table)
             .insert(MoodInsert(MOOD_TYPES[moodIndex], note, flagged, Instant.now().toString()))
     }
@@ -119,10 +115,7 @@ class MoodRepository(
 }
 
 // =====================================================================
-// 4) REPLACE your old MoodViewModel with this one.
-//    The functions keep the same signatures, so the UI code does not change.
-//    NOTE: containsSensitiveContent() is private in MoodTracker.kt. If this is a
-//    different file, remove "private" from that function.
+// 4) MoodViewModel
 // =====================================================================
 class MoodViewModel(
     private val repo: MoodRepository = MoodRepository()
@@ -130,7 +123,6 @@ class MoodViewModel(
 
     val entries: SnapshotStateList<MoodEntry> = mutableStateListOf()
 
-    // Show this in a Snackbar/Toast if you like
     var error by mutableStateOf<String?>(null)
 
     init { load() }
