@@ -94,6 +94,18 @@ object CommunityRepository {
         Unit
     }
 
+    suspend fun removeFriend(friendId: String): Result<Unit> = runCatching {
+        val me = ProfileRepository.currentUserId() ?: error("Not logged in")
+        // a friendship is one row, but either person could have sent the original request
+        supabase.from("friend_list").delete {
+            filter { eq("user_id1", me); eq("user_id2", friendId) }
+        }
+        supabase.from("friend_list").delete {
+            filter { eq("user_id1", friendId); eq("user_id2", me) }
+        }
+        Unit
+    }
+
     // ---------------- Community rooms ----------------
 
     suspend fun joinedRoomIds(): Set<String> {
@@ -105,6 +117,10 @@ object CommunityRepository {
     }
 
     suspend fun communitiesCount(): Int = joinedRoomIds().size
+    suspend fun communitiesCountOf(userId: String): Int = runCatching {
+        supabase.from("chat_members").select { filter { eq("user_id", userId) } }
+            .decodeList<MemberRow>().size
+    }.getOrDefault(0)
 
     /** Saves the membership (does nothing if the user already joined). */
     suspend fun joinRoom(roomId: String): Result<Unit> = runCatching {
