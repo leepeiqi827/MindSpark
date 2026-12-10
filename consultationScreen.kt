@@ -61,6 +61,13 @@ enum class ConsultType(val label: String, val dbValue: String) {
 
 data class Slot(val time: LocalTime, val available: Boolean)
 
+/**
+ * Represents a booked consultation appointment.
+ *
+ * Google Meet sessions store a meet link.
+ * Direct Message sessions store the alias using:
+ * "direct:<alias>"
+ */
 data class AppointmentItem(
     val appointmentId: String,
     val counsellorId: String,
@@ -119,7 +126,7 @@ fun buildSlots(
 }
 
 // =====================================================================
-// Screen 1 & Screen 5: Peer Support + My Appointments (匹配图1 & 图5)
+// Screen 1 & Screen 5: Peer Support + My Appointments
 // =====================================================================
 @Composable
 fun PeerSupportScreen(
@@ -176,7 +183,6 @@ fun PeerSupportScreen(
                 }
             }
         } else {
-            // 匹配图5: My appointments 顶部子切换栏
             TabSwitch(listOf("Find a peer", "My appointments"), tab) { tab = it }
             Spacer(Modifier.height(14.dp))
             Text("Your space to check in", fontWeight = FontWeight.ExtraBold, fontSize = 20.sp)
@@ -370,7 +376,7 @@ private fun CounsellorCard(c: Counsellor, onViewTimes: () -> Unit) {
 }
 
 // =====================================================================
-// Screen 2 & 3: Book a consultation + Confirmation Dialog (匹配图2 & 图3)
+// Screen 2 & 3: Book a consultation + Confirmation Dialog
 // =====================================================================
 @Composable
 fun BookConsultationScreen(
@@ -537,7 +543,7 @@ fun BookConsultationScreen(
 }
 
 // =====================================================================
-// Screen 4: Booking Confirmed Success Screen (新增，匹配图4)
+// Screen 4: Booking Confirmed Success Screen
 // =====================================================================
 @Composable
 fun BookingConfirmedScreen(
@@ -668,7 +674,7 @@ private fun SummaryRow(label: String, value: String) {
 }
 
 // =====================================================================
-// Screen 6: Reschedule Screen (新增独立页面，匹配图6)
+// Screen 6: Reschedule Screen
 // =====================================================================
 @Composable
 fun RescheduleScreen(
@@ -825,7 +831,7 @@ fun RescheduleScreen(
 }
 
 // =====================================================================
-// Screen 7: Cancel Appointment (匹配图7)
+// Screen 7: Cancel Appointment
 // =====================================================================
 @Composable
 fun CancelAppointmentScreen(
@@ -914,10 +920,17 @@ fun CancelAppointmentScreen(
 }
 
 // =====================================================================
-// Screen 8: Private Consultation Chat (匹配图8)
+// Screen 8: Private Consultation Chat
 // =====================================================================
+/**
+ * Anonymous one-to-one consultation chat.
+ *
+ * Chat access is restricted to:
+ * Appointment Start Time - 10 minutes
+ * until
+ * Appointment End Time
+ */
 @Composable
-
 fun PrivateConsultationScreen(
     appointment: AppointmentItem,
     messages: List<ChatMessage>,
@@ -931,10 +944,12 @@ fun PrivateConsultationScreen(
     val fullDateFmt = remember { DateTimeFormatter.ofPattern("d MMMM", Locale.ENGLISH) }
     val timeFmt = remember { DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH) }
 
-    // 实时检查当前是否处于预约时段内（提前10分钟开放，直到1小时结束）
+    // Check whether the current time falls within the allowed chat session period
+    // Chat is available from 10 minutes before the appointment starts
+    // until the 1-hour appointment ends
     val now = Instant.now()
-    val allowedStart = appointment.timeslot.minusSeconds(10 * 60) // 提前10分钟允许进入准备
-    val allowedEnd = appointment.timeslot.plusSeconds(60 * 60)   // 1小时后结束
+    val allowedStart = appointment.timeslot.minusSeconds(10 * 60) // Allow access 10 minutes before start time
+    val allowedEnd = appointment.timeslot.plusSeconds(60 * 60)   // Session closes after 1 hour
 
     val isSessionActive = !now.isBefore(allowedStart) && !now.isAfter(allowedEnd)
     val lockReason = when {
@@ -965,7 +980,8 @@ fun PrivateConsultationScreen(
 
         Spacer(Modifier.height(10.dp))
 
-        // 2. 聊天室状态横幅（匹配设计稿浅绿卡片）
+        // 2. Chat room status banner
+        // Matches the light-green information card from the UI design
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1006,7 +1022,7 @@ fun PrivateConsultationScreen(
             modifier = Modifier.fillMaxWidth()
         )
 
-        // 3. 消息气泡列表
+        // 3. Chat message bubble list
         LazyColumn(
             modifier = Modifier
                 .weight(1f)
@@ -1043,7 +1059,7 @@ fun PrivateConsultationScreen(
             }
         }
 
-        // 4. 未到预约时间时的锁定提示条
+        // 4. Display warning banner when the consultation session is unavailable
         if (!isSessionActive) {
             Row(
                 modifier = Modifier
@@ -1062,7 +1078,8 @@ fun PrivateConsultationScreen(
             Spacer(Modifier.height(8.dp))
         }
 
-        // 5. 底部输入框与发送按钮（未到时间自动禁用）
+        // 5. Message input field and send button
+        // Automatically disabled when the chat session is unavailable
         Row(
             modifier = Modifier
                 .fillMaxWidth()
