@@ -15,6 +15,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.mindspark.mood.SupabaseProvider
 import io.github.jan.supabase.SupabaseClient
+import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.postgrest
 import kotlinx.coroutines.launch
@@ -57,7 +58,8 @@ private data class AppointmentInsert(
     @SerialName("counsellor_id") val counsellorId: String,
     val timeslot: String,
     @SerialName("meet_link") val meetLink: String?,
-    val status: String
+    val status: String,
+    @SerialName("student_email") val studentEmail: String?
 )
 
 @Serializable
@@ -116,6 +118,8 @@ class SchedulerRepository(
             .map { OffsetDateTime.parse(it.timeslot).toInstant() }
 
     suspend fun book(counsellorId: String, timeslot: Instant, type: ConsultType, alias: String): String {
+        val currentUserEmail = client.auth.currentUserOrNull()?.email
+
         val meetLinkValue = if (type == ConsultType.MEET) {
             val p1 = UUID.randomUUID().toString().take(3)
             val p2 = UUID.randomUUID().toString().take(4)
@@ -132,7 +136,8 @@ class SchedulerRepository(
                         counsellorId = counsellorId,
                         timeslot = timeslot.toString(),
                         meetLink = meetLinkValue,
-                        status = "booked"
+                        status = "booked",
+                        studentEmail = currentUserEmail
                     )
                 )
             return meetLinkValue
