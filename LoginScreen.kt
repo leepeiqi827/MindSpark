@@ -167,7 +167,7 @@ fun LoginScreen(
                         scope.launch {
                             isLoading = true
                             error = null
-                            AuthRepository.signIn(email.trim(), password).fold(
+                            AuthRepository.signIn(email.trim(), password, selectedRole).fold(
                                 onSuccess = { actualRole ->
                                     if (actualRole.equals(selectedRole, ignoreCase = true)) {
                                         onLoginSuccess(actualRole)
