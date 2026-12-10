@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
+import androidx.compose.foundation.clickable
 
 /* ------------------------------------------------------------------ */
 /*  Data classes (later these will be loaded from Supabase)             */
@@ -75,6 +76,8 @@ fun CommunityScreen(
     onReject: (FriendRequestItem) -> Unit = {},
     onMessage: (FriendItem) -> Unit = {},
     onJoinChat: (CommunityChatItem) -> Unit = {},
+    onOpenProfile: (FriendItem) -> Unit = {},
+    onUnfriend: (FriendItem) -> Unit = {},
 ) {
     // Local copies so Accept / Reject update the screen right away
     val requestList = remember(requests) { mutableStateListOf<FriendRequestItem>().apply { addAll(requests) } }
@@ -124,7 +127,11 @@ fun CommunityScreen(
 
             // ----- Friend requests -----
             items(requestList, key = { "req_" + it.id }) { request ->
-                PersonCard(name = request.name, subtitle = "Sent you a friend request") {
+                PersonCard(
+                    name = request.name,
+                    subtitle = "Sent you a friend request",
+                    onClick = { onOpenProfile(FriendItem(request.id, request.name)) }
+                ) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Button(
                             onClick = {
@@ -152,9 +159,19 @@ fun CommunityScreen(
 
             // ----- Friends -----
             items(friendList, key = { "fr_" + it.id }) { friend ->
-                PersonCard(name = friend.name, subtitle = null) {
+                PersonCard(
+                    name = friend.name,
+                    subtitle = null,
+                    onClick = { onOpenProfile(friend) }
+                ) {
                     Column(horizontalAlignment = Alignment.End) {
-                        Text("• • •", color = Color.Gray, fontSize = 10.sp)
+                        FriendMenu(
+                            name = friend.name,
+                            onUnfriend = {
+                                friendList.remove(friend)
+                                onUnfriend(friend)
+                            }
+                        )
                         Spacer(Modifier.height(4.dp))
                         Button(
                             onClick = { onMessage(friend) },
@@ -226,6 +243,7 @@ internal fun avatarColor(name: String): Color {
 private fun PersonCard(
     name: String,
     subtitle: String?,
+    onClick: (() -> Unit)? = null,
     trailing: @Composable () -> Unit
 ) {
     Card(
@@ -238,17 +256,62 @@ private fun PersonCard(
             modifier = Modifier.fillMaxWidth().padding(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            FriendAvatar(name, 56.dp)
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(name, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis)
-                if (subtitle != null) {
-                    Text(subtitle, fontSize = 10.sp, color = Color.Gray)
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                FriendAvatar(name, 56.dp)
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(name, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis)
+                    if (subtitle != null) {
+                        Text(subtitle, fontSize = 10.sp, color = Color.Gray)
+                    }
                 }
             }
             trailing()
         }
+    }
+}
+
+/** The "• • •" on a friend card: tap it to get Unfriend (with a confirm pop-up). */
+@Composable
+private fun FriendMenu(name: String, onUnfriend: () -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    var confirm by remember { mutableStateOf(false) }
+
+    Box {
+        Text(
+            text = "• • •",
+            color = Color.Gray,
+            fontSize = 10.sp,
+            modifier = Modifier
+                .clickable { expanded = true }
+                .padding(horizontal = 10.dp, vertical = 6.dp)
+        )
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(
+                text = { Text("Unfriend", color = Color(0xFFD32F2F)) },
+                onClick = { expanded = false; confirm = true }
+            )
+        }
+    }
+
+    if (confirm) {
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text("Unfriend $name?") },
+            text = { Text("They will be removed from your friends list.") },
+            confirmButton = {
+                TextButton(onClick = { confirm = false; onUnfriend() }) {
+                    Text("Unfriend", color = Color(0xFFD32F2F))
+                }
+            },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } }
+        )
     }
 }
 
