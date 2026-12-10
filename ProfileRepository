@@ -2,8 +2,10 @@ package com.example.mindspark.data
 
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.postgrest.from
+import io.github.jan.supabase.storage.storage
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlin.coroutines.cancellation.CancellationException
 
 @Serializable
 data class ProfileRow(
@@ -14,7 +16,9 @@ data class ProfileRow(
     @SerialName("birth_year") val birthYear: Int? = null,
     val state: String? = null,
     val goals: List<String> = emptyList(),
-    @SerialName("onboarding_completed") val onboardingCompleted: Boolean = false
+    @SerialName("onboarding_completed") val onboardingCompleted: Boolean = false,
+    @SerialName("avatar_url") val avatarUrl: String? = null,
+    @SerialName("banner_url") val bannerUrl: String? = null
 )
 
 @Serializable
@@ -48,6 +52,10 @@ object ProfileRepository {
     // Change these two to match what your teammate's friend code stores in friend_list.status
     const val STATUS_PENDING = "pending"
     const val STATUS_ACCEPTED = "accepted"
+
+    // Same storage buckets the counsellor side uses
+    private const val AVATAR_BUCKET = "avatars"
+    private const val BANNER_BUCKET = "banners"
 
     fun currentUserId(): String? = supabase.auth.currentUserOrNull()?.id
 
@@ -86,10 +94,41 @@ object ProfileRepository {
         Unit
     }
 
-    suspend fun updateUsername(name: String): Result<Unit> = runCatching {
+    suspend fun updateUsername(name: String): Result<Unit> = attempt {
         val uid = currentUserId() ?: error("Not logged in")
         supabase.from("profiles").update({ set("username", name) }) { filter { eq("id", uid) } }
         Unit
+    }
+
+    suspend fun updateBio(bio: String): Result<Unit> = attempt {
+        val uid = currentUserId() ?: error("Not logged in")
+        supabase.from("profiles").update({ set("bio", bio) }) { filter { eq("id", uid) } }
+        Unit
+    }
+
+    // ---------------- Pictures ----------------
+
+    /** Uploads the JPEG bytes and returns the public URL that was saved on the profile. */
+    suspend fun uploadAvatar(jpegBytes: ByteArray): Result<String> =
+        uploadImage(AVATAR_BUCKET, "avatar", "avatar_url", jpegBytes)
+
+    suspend fun uploadBanner(jpegBytes: ByteArray): Result<String> =
+        uploadImage(BANNER_BUCKET, "banner", "banner_url", jpegBytes)
+
+    private suspend fun uploadImage(
+        bucket: String,
+        fileName: String,
+        column: String,
+        jpegBytes: ByteArray
+    ): Result<String> = attempt {
+        val uid = currentUserId() ?: error("Not logged in")
+        val path = "$uid/$fileName.jpg"          // one file per user; upload replaces it
+        val storage = supabase.storage.from(bucket)
+        storage.upload(path, jpegBytes) { upsert = true }
+        // ?v= makes the image loader fetch the new picture instead of the cached old one
+        val url = "${storage.publicUrl(path)}?v=${System.currentTimeMillis()}"
+        supabase.from("profiles").update({ set(column, url) }) { filter { eq("id", uid) } }
+        url
     }
 
     // ---------------- Friends ----------------
@@ -161,10 +200,28 @@ object ProfileRepository {
         )
     }
 
-    suspend fun updateBio(bio: String): Result<Unit> = runCatching {
-        val uid = currentUserId() ?: error("Not logged in")
-        supabase.from("profiles").update({ set("bio", bio) }) { filter { eq("id", uid) } }
-        Unit
+    // ---------------- helpers ----------------
+
+    /** Runs [block] and turns any failure into a Result with a message that is safe to show. */
+    private suspend fun <T> attempt(block: suspend () -> T): Result<T> = try {
+        Result.success(block())
+    } catch (e: Exception) {
+        if (e is CancellationException) throw e
+        Result.failure(Exception(friendly(e)))
     }
 
+    private fun friendly(e: Exception): String {
+        val msg = e.message.orEmpty()
+        return when {
+            msg.contains("Bucket not found", true) ->
+                "Storage bucket missing. Create the 'avatars' and 'banners' buckets in Supabase."
+            msg.contains("row-level security", true) || msg.contains("Unauthorized", true) ||
+                    msg.contains("violates", true) ->
+                "Not allowed. Check the Supabase storage / profiles policies."
+            msg.contains("Unable to resolve host", true) || msg.contains("timeout", true) ->
+                "No internet connection. Please try again."
+            msg.isBlank() -> "Something went wrong. Please try again."
+            else -> msg
+        }
+    }
 }
