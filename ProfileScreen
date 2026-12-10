@@ -58,6 +58,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
 
 // Colors used on this screen (private, so they never clash with other files)
 private val ProfileBannerGray = Color(0xFFD9D9D9)
@@ -76,6 +79,8 @@ private val ProfileAccent = Color(0xFF1E9BAA)
  * @param onNameChange called with the new name after the user saves it
  * @param onBioChange called with the new bio after the user saves it
  */
+
+
 @Composable
 fun ProfileScreen(
     userName: String = "Alex Chong",
@@ -94,6 +99,8 @@ fun ProfileScreen(
     var bio by rememberSaveable { mutableStateOf(initialBio) }
     var showNameDialog by remember { mutableStateOf(false) }
     var showBioDialog by remember { mutableStateOf(false) }
+    val onLogout = LocalLogout.current
+    var showLogoutDialog by remember { mutableStateOf(false) }
 
     // Profile picture picked from the gallery (kept in memory only for now)
     val context = LocalContext.current
@@ -305,6 +312,18 @@ fun ProfileScreen(
             }
         }
 
+        // ----- Log out -----
+        if (onLogout != null) {
+            Spacer(Modifier.height(16.dp))
+            OutlinedButton(
+                onClick = { showLogoutDialog = true },
+                shape = RoundedCornerShape(8.dp),
+                border = BorderStroke(1.dp, Color(0xFFD32F2F)),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFD32F2F)),
+                modifier = Modifier.fillMaxWidth().height(48.dp)
+            ) { Text("Log out", fontSize = 16.sp, fontWeight = FontWeight.Bold) }
+        }
+
         Spacer(Modifier.height(24.dp))
     }
 
@@ -335,6 +354,20 @@ fun ProfileScreen(
                 onBioChange(it)
                 showBioDialog = false
             }
+        )
+    }
+
+    if (showLogoutDialog && onLogout != null) {
+        AlertDialog(
+            onDismissRequest = { showLogoutDialog = false },
+            title = { Text("Log out?") },
+            text = { Text("You'll go back to the start screen and need to log in again.") },
+            confirmButton = {
+                TextButton(onClick = { showLogoutDialog = false; onLogout() }) {
+                    Text("Log out", color = Color(0xFFD32F2F))
+                }
+            },
+            dismissButton = { TextButton(onClick = { showLogoutDialog = false }) { Text("Cancel") } }
         )
     }
 }
