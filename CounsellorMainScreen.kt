@@ -75,7 +75,7 @@ fun CounsellorMainScreen(){
             //TODO: replace these placeholders with the real pages
             composable(CounsellorNavItem.Schedule.route){ PlaceholderScreen("Schedule") }
             composable(CounsellorNavItem.Video.route){ CounsellorVideoScreen(onBack = { goToTab(CounsellorNavItem.Home.route) }) }
-            composable(CounsellorNavItem.Profile.route){ PlaceholderScreen("Profile") }
+            composable(CounsellorNavItem.Profile.route){ CounsellorProfileScreen() }
         }
 
 
