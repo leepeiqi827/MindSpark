@@ -20,6 +20,9 @@ import com.example.mindspark.auth.StartupScreen
 import com.example.mindspark.counsellor.CounsellorMainScreen
 import com.example.mindspark.data.AuthRepository
 import kotlinx.coroutines.launch
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
+import com.example.mindspark.data.ProfileRepository
 
 /**
  * Top-level navigation of the whole app.
@@ -28,11 +31,25 @@ import kotlinx.coroutines.launch
  *                            -> register/{role} -> back to login/{role}
  */
 
+val LocalLogout = staticCompositionLocalOf<(() -> Unit)?> { null }
+
 @Composable
 fun AppRoot() {
     val navController = rememberNavController()
+    val scope = rememberCoroutineScope()
 
-    NavHost(
+    CompositionLocalProvider(
+        LocalLogout provides {
+            scope.launch {
+                ProfileRepository.signOut()
+                navController.navigate("startup") {
+                    popUpTo(navController.graph.id) { inclusive = true }
+                }
+            }
+        }
+    )
+
+    {NavHost(
         navController = navController,
         startDestination = "startup"
     ) {
@@ -116,4 +133,6 @@ fun AppRoot() {
         composable("student") { MainScreen() }
         composable("counsellor") { CounsellorMainScreen() }
     }
+}
+
 }
