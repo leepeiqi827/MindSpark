@@ -1,55 +1,125 @@
-package com.example.mindspark.stress
+package com.example.mindspark.data
 
-import androidx.compose.runtime.mutableStateListOf
-import com.example.mindspark.data.CurrentUser
-import com.example.mindspark.data.CurrentUser.id
-import com.example.mindspark.data.supabase
 import io.github.jan.supabase.postgrest.from
-import io.github.jan.supabase.postgrest.query.Order
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 
-/**
- * Reads and writes stress records in the Supabase table "stress_assessment".
- * The screens read the shared list [records]; it is refreshed after every change.
- */
-object StressRepository{
-    //Oldest record first, newest record last
-    val records = mutableStateListOf<StressRecord>()
-    //Retrieve: load all records of the current user
-    suspend fun load(){
-        val result = supabase.from("stress_assessment").select{
-            filter{ eq("user_id",CurrentUser.id)}
-            order("date_taken", Order.ASCENDING)
-        }.decodeList<StressRecord>()
-        records.clear()
-        records.addAll(result)
-    }
+/** One category list shared by the counsellor upload form and the student filter. */
+val VIDEO_CATEGORIES = listOf("Meditation", "Relaxation Music", "Yoga", "Stress")
+const val FAVOURITES_FILTER = "Favourites"
 
-    //Create: save a new record
-    suspend fun add(score: Int,note: String =""){
-        supabase.from("stress_assessment").update({
-            set("score",score)
-            set("note",note)
-        }){
-            filter{eq("assessment_id",id)}
-        }
-        load()
-    }
+/** Pulls the 11-character YouTube id out of watch / youtu.be / embed / shorts links. */
+fun youtubeIdOf(url: String): String? =
+    Regex("""(?:youtube\.com/(?:watch\?(?:.*&)?v=|embed/|shorts/|live/)|youtu\.be/)([A-Za-z0-9_-]{11})""")
+        .find(url)?.groupValues?.get(1)
 
-    //Delete: remove one record
-    suspend fun delete(id: String){
-        supabase.from("stress_assessment").delete{
-            filter {eq("assessment_id",id)}
-        }
-        load()
-    }
-
-    //High-Risk Red Alert: needs at least 2 records and the latest two scores are both 8 or above
-    fun isHighRisk(): Boolean{
-        val n = records.size
-        return n >= 2 && records[n-1].score >= 8 && records[n-2].score >= 8
-    }
+data class Video(
+    val id: String,
+    val title: String,
+    val category: String,
+    val url: String,
+    val duration: String,    // empty when the counsellor did not enter one
+    val uploader: String
+) {
+    val youtubeId: String? get() = youtubeIdOf(url)
+    val thumbnailUrl: String? get() = youtubeId?.let { "https://img.youtube.com/vi/$it/hqdefault.jpg" }
 }
 
-//Turns "2026-11-27T10:15:00+00:00" into "11-27" for the chart labels
-fun shortDate(dateTaken: String): String =
-    if(dateTaken.length >= 10) dateTaken.substring(5,10) else dateTaken
+@Serializable
+private data class VideoRow(
+    @SerialName("video_id") val videoId: String,
+    val title: String,
+    val category: String,
+    @SerialName("video_url") val videoUrl: String,
+    val duration: String? = null,
+    @SerialName("uploaded_by") val uploadedBy: String? = null,
+    @SerialName("created_at") val createdAt: String? = null
+)
+
+@Serializable
+private data class NewVideo(
+    val title: String,
+    val category: String,
+    @SerialName("video_url") val videoUrl: String,
+    val duration: String? = null
+)
+
+@Serializable
+private data class SavedRow(
+    @SerialName("user_id") val userId: String,
+    @SerialName("video_id") val videoId: String
+)
+
+object VideoRepository {
+
+    suspend fun loadVideos(): List<Video> {
+        val names = supabase.from("profiles").select().decodeList<ProfileRow>()
+            .associate { it.id to (it.username ?: "Counsellor") }
+        return supabase.from("video").select().decodeList<VideoRow>()
+            .sortedBy { it.createdAt ?: "" }
+            .map {
+                Video(
+                    id = it.videoId,
+                    title = it.title,
+                    category = it.category,
+                    url = it.videoUrl,
+                    duration = it.duration ?: "",
+                    uploader = names[it.uploadedBy] ?: "Counsellor"
+                )
+            }
+    }
+
+    // ---------------- Favourites ----------------
+
+    suspend fun savedIds(): Set<String> {
+        val me = ProfileRepository.currentUserId() ?: return emptySet()
+        return runCatching {
+            supabase.from("saved_video").select { filter { eq("user_id", me) } }
+                .decodeList<SavedRow>().map { it.videoId }.toSet()
+        }.getOrDefault(emptySet())
+    }
+
+    suspend fun setFavourite(videoId: String, favourite: Boolean): Result<Unit> = runCatching {
+        val me = ProfileRepository.currentUserId() ?: error("Not logged in")
+        if (favourite) {
+            supabase.from("saved_video").insert(SavedRow(me, videoId))
+        } else {
+            supabase.from("saved_video").delete {
+                filter { eq("user_id", me); eq("video_id", videoId) }
+            }
+        }
+        Unit
+    }
+
+    // ---------------- Counsellor side ----------------
+
+    suspend fun addVideo(
+        title: String,
+        category: String,
+        url: String,
+        duration: String?
+    ): Result<Unit> = runCatching {
+            supabase.from("video").insert(NewVideo(title, category, url, duration))
+            Unit
+        }
+    suspend fun updateVideo(
+        videoId: String,
+        title: String,
+        category: String,
+        url: String,
+        duration: String?
+    ): Result<Unit> = runCatching {
+        supabase.from("video").update({
+            set("title", title)
+            set("category", category)
+            set("video_url", url)
+            set("duration", duration)
+        }) { filter { eq("video_id", videoId) } }
+        Unit
+    }
+
+    suspend fun deleteVideo(videoId: String): Result<Unit> = runCatching {
+        supabase.from("video").delete { filter { eq("video_id", videoId) } }
+        Unit
+    }
+}
