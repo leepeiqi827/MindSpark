@@ -44,6 +44,7 @@ import java.util.Locale
 import androidx.compose.foundation.lazy.items
 import androidx.compose.ui.window.DialogProperties
 import com.example.mindspark.mood.MoodViewModel
+import androidx.compose.ui.platform.LocalConfiguration
 
 // Colors
 private val Teal = Color(0xFF1A9BB5)
@@ -214,8 +215,9 @@ private fun LogTab(
     var note by remember { mutableStateOf("") }
     var result by remember { mutableStateOf<SaveResult?>(null) }
 
-    val today = remember {
-        LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, MMM d", Locale.getDefault()))
+    val locale = LocalConfiguration.current.locales[0]
+    val today = remember(locale) {
+        LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, MMM d", locale))
     }
 
     Column(modifier = modifier.fillMaxWidth()) {
@@ -349,6 +351,7 @@ private fun HistoryTab(
 @Composable
 private fun EntryCard(entry: MoodEntry, onEdit: () -> Unit, onDelete: () -> Unit) {
     val mood = moods[entry.moodIndex]
+    val locale = LocalConfiguration.current.locales[0]
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -373,12 +376,7 @@ private fun EntryCard(entry: MoodEntry, onEdit: () -> Unit, onDelete: () -> Unit
             ) {
                 Text(mood.label, fontWeight = FontWeight.Bold, fontSize = 18.sp)
                 Text(
-                    entry.date.format(
-                        DateTimeFormatter.ofPattern(
-                            "EEEE, MMM d",
-                            Locale.getDefault()
-                        )
-                    ),
+                    entry.date.format(DateTimeFormatter.ofPattern("EEEE, MMM d", locale)),
                     fontSize = 12.sp,
                     color = Color.Gray
                 )
@@ -462,7 +460,8 @@ private fun ReportTab(entries:List<MoodEntry>, modifier:Modifier = Modifier){
     val filtered = entries.filter{!it.date.isBefore(start)&&!it.date.isAfter(today)}
     val counts = moods.indices.map{i->filtered.count{it.moodIndex==i}}
     val maxCount = (counts.maxOrNull()?:0).coerceAtLeast(1)
-    val rangeFmt = DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())
+    val locale = LocalConfiguration.current.locales[0]
+    val rangeFmt = DateTimeFormatter.ofPattern("MMM d", locale)
 
     Column(
         modifier = modifier
