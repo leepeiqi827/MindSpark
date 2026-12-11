@@ -1,4 +1,4 @@
-package com.example.mindspark
+package com.example.mindspark.student
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.ui.graphics.vector.ImageVector
